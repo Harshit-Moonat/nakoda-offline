@@ -1,0 +1,26 @@
+{
+  "name": "Nakoda Fancy Dresswala",
+  "short_name": "Nakoda",
+  "description": "Inventory management for Nakoda Fancy Dresswala",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#5C715E",
+  "orientation": "any",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/assets/images/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/assets/images/adaptive-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
