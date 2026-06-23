@@ -24,6 +24,8 @@ import { resolveImageUri } from "@/src/data/images";
 import { runAutoBackupIfDue } from "@/src/data/backup";
 import { CategoryDrawer } from "@/src/components/CategoryDrawer";
 import { storage } from "@/src/utils/storage";
+import { translations } from "@/src/translations/translations";
+import { useLanguage } from "@/src/translations/LanguageContext";
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -36,9 +38,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [language, setLanguage] = useState<"en" | "hi">("en");
-  const [languageLoaded, setLanguageLoaded] = useState(false);
-  const LANGUAGE_KEY = "app_language";
+  const { language, setLanguage, t } = useLanguage();
 
   const load = useCallback(async () => {
     try {
@@ -71,27 +71,6 @@ export default function HomeScreen() {
   useEffect(() => {
     runAutoBackupIfDue().catch((e) => console.warn("auto-backup", e));
   }, []);
-
-  useEffect(() => {
-  (async () => {
-    const saved = await storage.getItem<"en" | "hi">(
-      LANGUAGE_KEY,
-      "en"
-    );
-
-    if (saved === "en" || saved === "hi") {
-      setLanguage(saved);
-    }
-
-    setLanguageLoaded(true);
-  })();
-}, []);
-
-useEffect(() => {
-  if (!languageLoaded) return;
-
-  storage.setItem(LANGUAGE_KEY, language);
-}, [language, languageLoaded]);
 
   const categoryMap = useMemo(() => {
     const m: Record<string, string> = {};
@@ -129,7 +108,7 @@ useEffect(() => {
           <Text style={styles.cardPrice}>{formatPrice(item.price)}</Text>
           <View style={styles.qtyPill}>
             <Text style={styles.qtyPillText}>
-              {item.total_quantity} {item.has_sizes ? "total" : "in stock"}
+              {item.total_quantity} {item.has_sizes ? t.total : t.inStock}
             </Text>
           </View>
         </View>
@@ -153,7 +132,7 @@ useEffect(() => {
         <TouchableOpacity
           style={styles.langBtn}
           onPress={() =>
-            setLanguage((prev) => (prev === "en" ? "hi" : "en"))
+            setLanguage(language === "en" ? "hi" : "en")
           }
         >
           <Text style={styles.langBtnText}>
@@ -167,7 +146,7 @@ useEffect(() => {
         <TextInput
           testID="product-search-input"
           style={styles.searchInput}
-          placeholder="Search products"
+          placeholder={t.searchProducts}
           placeholderTextColor={colors.textMuted}
           value={search}
           onChangeText={setSearch}
@@ -178,7 +157,7 @@ useEffect(() => {
       {selectedCategoryName ? (
         <View style={styles.activeFilterRow}>
           <View style={styles.activeFilterPill} testID="active-category-pill">
-            <Text style={styles.activeFilterLabel}>Category:</Text>
+            <Text style={styles.activeFilterLabel}>{t.category}:</Text>
             <Text style={styles.activeFilterValue} numberOfLines={1}>
               {selectedCategoryName}
             </Text>
@@ -206,12 +185,12 @@ useEffect(() => {
             <Package size={42} color={colors.textMuted} strokeWidth={1.2} />
           </View>
           <Text style={styles.emptyTitle}>
-            {search || selectedCategory ? "No matching products" : "No products yet"}
+            {search || selectedCategory ? t.noMatchingProducts : t.noProductsYet}
           </Text>
           <Text style={styles.emptyHint}>
             {search || selectedCategory
-              ? "Try clearing filters or adjusting your search"
-              : "Tap the + button to add your first item"}
+              ? t.tryAdjustingSearch
+              : t.tapPlusToAdd}
           </Text>
         </View>
       ) : (

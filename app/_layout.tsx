@@ -2,10 +2,12 @@ import { Stack } from "expo-router";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { colors } from "@/src/theme";
+import { LanguageProvider } from "@/src/translations/LanguageContext";
 
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
+      <LanguageProvider>
       <StatusBar style="dark" />
       <Stack
         screenOptions={{
@@ -29,6 +31,7 @@ export default function RootLayout() {
         />
         <Stack.Screen name="product/[id]" options={{ title: "" }} />
       </Stack>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }
