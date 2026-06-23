@@ -23,6 +23,7 @@ import {
 import { resolveImageUri } from "@/src/data/images";
 import { runAutoBackupIfDue } from "@/src/data/backup";
 import { CategoryDrawer } from "@/src/components/CategoryDrawer";
+import { storage } from "@/src/utils/storage";
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -35,6 +36,9 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [language, setLanguage] = useState<"en" | "hi">("en");
+  const [languageLoaded, setLanguageLoaded] = useState(false);
+  const LANGUAGE_KEY = "app_language";
 
   const load = useCallback(async () => {
     try {
@@ -67,6 +71,27 @@ export default function HomeScreen() {
   useEffect(() => {
     runAutoBackupIfDue().catch((e) => console.warn("auto-backup", e));
   }, []);
+
+  useEffect(() => {
+  (async () => {
+    const saved = await storage.getItem<"en" | "hi">(
+      LANGUAGE_KEY,
+      "en"
+    );
+
+    if (saved === "en" || saved === "hi") {
+      setLanguage(saved);
+    }
+
+    setLanguageLoaded(true);
+  })();
+}, []);
+
+useEffect(() => {
+  if (!languageLoaded) return;
+
+  storage.setItem(LANGUAGE_KEY, language);
+}, [language, languageLoaded]);
 
   const categoryMap = useMemo(() => {
     const m: Record<string, string> = {};
@@ -125,7 +150,16 @@ export default function HomeScreen() {
         <Text style={styles.title} numberOfLines={1}>
           Nakoda Fancy Dresswala
         </Text>
-        <View style={styles.iconBtnGhost} />
+        <TouchableOpacity
+          style={styles.langBtn}
+          onPress={() =>
+            setLanguage((prev) => (prev === "en" ? "hi" : "en"))
+          }
+        >
+          <Text style={styles.langBtnText}>
+            {language === "en" ? "EN" : "हि"}
+          </Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.searchWrap}>
@@ -268,6 +302,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  langBtn: {
+    minWidth: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: colors.surface,
+  },
+
+  langBtnText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.textMain,
   },
   searchInput: { flex: 1, fontSize: 15, color: colors.textMain, paddingVertical: 0 },
   activeFilterRow: {
