@@ -26,6 +26,7 @@ import { CategoryDrawer } from "@/src/components/CategoryDrawer";
 import { storage } from "@/src/utils/storage";
 import { translations } from "@/src/translations/translations";
 import { useLanguage } from "@/src/translations/LanguageContext";
+import { displayName } from "@/src/translations/diplay";
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -74,7 +75,9 @@ export default function HomeScreen() {
 
   const categoryMap = useMemo(() => {
     const m: Record<string, string> = {};
-    categories.forEach((c) => (m[c.id] = c.name));
+    categories.forEach((c) => {
+      m[c.id] = displayName(language, c);
+    });
     return m;
   }, [categories]);
 
@@ -99,7 +102,7 @@ export default function HomeScreen() {
       </View>
       <View style={styles.cardBody}>
         <Text style={styles.cardName} numberOfLines={1}>
-          {item.name}
+          {displayName(language, item)}
         </Text>
         {item.category_id && categoryMap[item.category_id] ? (
           <Text style={styles.cardCategory}>{categoryMap[item.category_id]}</Text>

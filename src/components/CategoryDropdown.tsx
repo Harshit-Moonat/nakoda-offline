@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronDown, Check, Plus } from "lucide-react-native";
 import { colors, radii } from "@/src/theme";
 import type { Category } from "@/src/api/client";
+import { useLanguage } from "../translations/LanguageContext";
+import { displayName } from "../translations/diplay";
 
 type Props = {
   categories: Category[];
@@ -28,6 +30,7 @@ export function CategoryDropdown({ categories, value, onChange, onCreateNew }: P
   const slide = useRef(new Animated.Value(300)).current;
 
   const selected = categories.find((c) => c.id === value);
+  const { t, language } = useLanguage();
 
   useEffect(() => {
     Animated.timing(slide, {
@@ -49,7 +52,7 @@ export function CategoryDropdown({ categories, value, onChange, onCreateNew }: P
           style={[styles.triggerText, !selected && styles.triggerPlaceholder]}
           numberOfLines={1}
         >
-          {selected ? selected.name : "Select category (optional)"}
+          {selected ? displayName(language, selected) : t.selectCategory}
         </Text>
         <ChevronDown size={18} color={colors.textMuted} strokeWidth={1.6} />
       </TouchableOpacity>
@@ -66,7 +69,7 @@ export function CategoryDropdown({ categories, value, onChange, onCreateNew }: P
           ]}
         >
           <View style={styles.handle} />
-          <Text style={styles.sheetTitle}>Choose Category</Text>
+          <Text style={styles.sheetTitle}>{t.chooseCategory}</Text>
 
           <ScrollView style={{ maxHeight: 420 }}>
             <TouchableOpacity
@@ -78,7 +81,7 @@ export function CategoryDropdown({ categories, value, onChange, onCreateNew }: P
               }}
             >
               <Text style={[styles.optionText, !value && styles.optionTextActive]}>
-                None (uncategorized)
+                {t.noneUncategorized}
               </Text>
               {!value ? <Check size={18} color={colors.primary} strokeWidth={2} /> : null}
             </TouchableOpacity>
@@ -100,7 +103,7 @@ export function CategoryDropdown({ categories, value, onChange, onCreateNew }: P
                   ]}
                   numberOfLines={1}
                 >
-                  {c.name}
+                  {displayName(language, c)}
                 </Text>
                 {value === c.id ? (
                   <Check size={18} color={colors.primary} strokeWidth={2} />
@@ -118,7 +121,7 @@ export function CategoryDropdown({ categories, value, onChange, onCreateNew }: P
             }}
           >
             <Plus size={18} color={colors.primary} strokeWidth={2} />
-            <Text style={styles.createText}>Create new category</Text>
+            <Text style={styles.createText}>{t.newCategoryName}</Text>
           </TouchableOpacity>
         </Animated.View>
       </Modal>

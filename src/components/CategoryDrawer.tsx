@@ -14,6 +14,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { X, Tag, LayoutGrid, Settings2, Database } from "lucide-react-native";
 import { colors, radii, spacing } from "@/src/theme";
 import type { Category } from "@/src/api/client";
+import { useLanguage } from "../translations/LanguageContext";
+import { displayName } from "../translations/diplay";
 
 type Props = {
   visible: boolean;
@@ -39,6 +41,8 @@ export function CategoryDrawer({
   const insets = useSafeAreaInsets();
   const translateX = useRef(new Animated.Value(-PANEL_WIDTH)).current;
   const overlay = useRef(new Animated.Value(0)).current;
+  const {t, language} = useLanguage();
+
 
   useEffect(() => {
     Animated.parallel([
@@ -84,7 +88,7 @@ export function CategoryDrawer({
           testID="category-drawer"
         >
           <View style={styles.header}>
-            <Text style={styles.title}>Categories</Text>
+            <Text style={styles.title}>{t.categories}</Text>
             <TouchableOpacity
               testID="drawer-close"
               onPress={onClose}
@@ -111,14 +115,14 @@ export function CategoryDrawer({
                   !selectedCategory && styles.itemTextActive,
                 ]}
               >
-                All Products
+                {t.allProducts}
               </Text>
             </TouchableOpacity>
 
-            <Text style={styles.section}>YOUR CATEGORIES</Text>
+            <Text style={styles.section}>{t.yourCategories}</Text>
 
             {categories.length === 0 ? (
-              <Text style={styles.empty}>No categories yet</Text>
+              <Text style={styles.empty}>{t.noCategoriesYet}</Text>
             ) : (
               categories.map((c) => {
                 const active = selectedCategory === c.id;
@@ -138,7 +142,7 @@ export function CategoryDrawer({
                       style={[styles.itemText, active && styles.itemTextActive]}
                       numberOfLines={1}
                     >
-                      {c.name}
+                      {displayName(language,c)}
                     </Text>
                   </TouchableOpacity>
                 );
@@ -156,7 +160,7 @@ export function CategoryDrawer({
               }}
             >
               <Settings2 size={18} color={colors.textMain} strokeWidth={1.6} />
-              <Text style={styles.footerText}>Manage Categories</Text>
+              <Text style={styles.footerText}>{t.manageCategories}</Text>
             </TouchableOpacity>
             <TouchableOpacity
               testID="drawer-open-backups"
@@ -167,7 +171,7 @@ export function CategoryDrawer({
               }}
             >
               <Database size={18} color={colors.textMain} strokeWidth={1.6} />
-              <Text style={styles.footerText}>Backups</Text>
+              <Text style={styles.footerText}>{t.backups}</Text>
             </TouchableOpacity>
           </View>
         </Animated.View>

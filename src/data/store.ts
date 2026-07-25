@@ -5,7 +5,8 @@ export type SizeEntry = { size: string; quantity: number };
 
 export type Product = {
   id: string;
-  name: string;
+  name_en: string;
+  name_hi: string;
   price: number;
   category_id: string | null;
   image: string | null; // filename (native) | base64/data url (web) | null
@@ -19,8 +20,9 @@ export type Product = {
 
 export type Category = {
   id: string;
-  name: string;
   created_at: string;
+  name_hi: string;
+  name_en: string;
 };
 
 const PRODUCTS_KEY = "nakoda:products";
@@ -79,7 +81,15 @@ export const ProductsRepo = {
     const all = await readProducts();
     const filtered = all.filter((p) => {
       if (categoryId && p.category_id !== categoryId) return false;
-      if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false;
+      if (search) {
+        const q = search.toLowerCase().trim();
+
+        const matches =
+          p.name_en.toLowerCase().includes(q) ||
+          p.name_hi.toLowerCase().includes(q);
+
+        if (!matches) return false;
+      }
       return true;
     });
     filtered.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
@@ -93,11 +103,13 @@ export const ProductsRepo = {
   },
 
   async create(input: Partial<Product>): Promise<Product> {
-    const name = (input.name || "").trim();
-    if (!name) throw new Error("Product name required");
+    const name_en = (input.name_en || "").trim();
+    const name_hi = (input.name_hi || "").trim();
+    if (!name_en) throw new Error("Product name required");
     const product: Product = {
       id: genId(),
-      name,
+      name_en,
+      name_hi,
       price: input.price ?? 0,
       category_id: input.category_id ?? null,
       image: input.image ?? null,
@@ -158,16 +170,23 @@ export const ProductsRepo = {
 export const CategoriesRepo = {
   async list(): Promise<Category[]> {
     const all = await readCategories();
-    return [...all].sort((a, b) => a.name.localeCompare(b.name));
+    return [...all].sort((a, b) => a.name_en.localeCompare(b.name_en));
   },
 
-  async create(name: string): Promise<Category> {
-    const v = name.trim();
-    if (!v) throw new Error("Category name required");
+  async create(
+    name_en: string,
+    name_hi: string
+  ): Promise<Category> {
+    const en = name_en.trim();
+    const hi = name_hi.trim();
+
+    if (!en) throw new Error("Category name required");
     const all = await readCategories();
-    const existing = all.find((c) => c.name.toLowerCase() === v.toLowerCase());
-    if (existing) return existing;
-    const cat: Category = { id: genId(), name: v, created_at: nowIso() };
+    const existing = all.find(
+      c => c.name_en.toLowerCase() === en.toLowerCase()
+    ); 
+    if (existing) throw new Error("Category already exists");
+    const cat: Category = { id: genId(), name_en: en, name_hi: hi, created_at: nowIso() };
     all.push(cat);
     await writeCategories(all);
     return cat;

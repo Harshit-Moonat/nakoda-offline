@@ -32,9 +32,9 @@ import {
 } from "@/src/api/client";
 import { saveImage, resolveImageUri } from "@/src/data/images";
 import { CategoryDropdown } from "@/src/components/CategoryDropdown";
+import { useLanguage } from "../translations/LanguageContext";
 
-const QUICK_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "28", "30", "32", "34", "36"];
-//const IMAGE_ASPECT: [number, number] = [3, 4]; // width:height = 3:4 (height:width = 4:3)
+const QUICK_SIZES = ["S", "M", "L", "28", "32", "36", "40"];
 
 type Props = {
   productId?: string;
@@ -46,7 +46,8 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
   const insets = useSafeAreaInsets();
   const isEdit = !!productId;
 
-  const [name, setName] = useState("");
+  const [nameEn, setNameEn] = useState("");
+  const [nameHi, setNameHi] = useState("");
   const [price, setPrice] = useState("");
   const [quantity, setQuantity] = useState("");
   const [hasSizes, setHasSizes] = useState(false);
@@ -59,6 +60,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
   const [showCatInput, setShowCatInput] = useState(false);
   const [loading, setLoading] = useState(isEdit);
   const [saving, setSaving] = useState(false);
+  const { t } = useLanguage();
 
   const loadCats = useCallback(async () => {
     try {
@@ -78,7 +80,8 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
     (async () => {
       try {
         const p = await ProductsAPI.get(productId);
-        setName(p.name);
+        setNameEn(p.name_en??"");
+        setNameHi(p.name_hi??"");
         setPrice(String(p.price || ""));
         setQuantity(String(p.quantity || ""));
         setHasSizes(p.has_sizes);
@@ -86,7 +89,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         setCategoryId(p.category_id);
         setImageStored(p.image);
       } catch (e) {
-        Alert.alert("Error", "Could not load product");
+        Alert.alert(t.error, t.couldNotLoadProduct);
       } finally {
         setLoading(false);
       }
@@ -99,25 +102,25 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
       : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
       Alert.alert(
-        "Permission required",
-        `${fromCamera ? "Camera" : "Photo library"} access is needed to add an image.`
+        t.permissionRequired,
+        fromCamera ? t.cameraAccess : t.photoLibraryAccess
       );
       return;
     }
     const result = fromCamera
       ? await ImagePicker.launchCameraAsync({
-          base64: Platform.OS === "web",
-          quality: 0.6,
-          allowsEditing: true,
-          //aspect: IMAGE_ASPECT,
-        })
+        base64: Platform.OS === "web",
+        quality: 0.6,
+        allowsEditing: true,
+        //aspect: IMAGE_ASPECT,
+      })
       : await ImagePicker.launchImageLibraryAsync({
-          base64: Platform.OS === "web",
-          quality: 0.6,
-          allowsEditing: true,
-          //aspect: IMAGE_ASPECT,
-          mediaTypes: ["images"],
-        });
+        base64: Platform.OS === "web",
+        quality: 0.6,
+        allowsEditing: true,
+        //aspect: IMAGE_ASPECT,
+        mediaTypes: ["images"],
+      });
     if (!result.canceled && result.assets?.[0]) {
       const asset = result.assets[0];
       const stored = await saveImage({
@@ -133,7 +136,10 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
     const v = label.trim();
     if (!v) return;
     if (sizes.find((s) => s.size.toLowerCase() === v.toLowerCase())) {
-      Alert.alert("Duplicate size", `Size "${v}" is already added.`);
+      Alert.alert(
+        t.duplicateSize,
+        t.sizeAlreadyExists.replace("{size}", v)
+      );
       return;
     }
     setSizes([...sizes, { size: v, quantity: 0 }]);
@@ -153,25 +159,26 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
     const v = newCatName.trim();
     if (!v) return;
     try {
-      const cat = await CategoriesAPI.create(v);
+      const cat = await CategoriesAPI.create(v,"");
       setCategories([...categories.filter((c) => c.id !== cat.id), cat]);
       setCategoryId(cat.id);
       setNewCatName("");
       setShowCatInput(false);
     } catch (e) {
-      Alert.alert("Error", "Could not create category");
+      Alert.alert(t.error, t.couldNotCreateCategory);
     }
   };
 
   const handleSave = async () => {
-    if (!name.trim()) {
-      Alert.alert("Missing name", "Please enter a product name");
+    if (!nameEn.trim()) {
+      Alert.alert(t.missingName, t.enterProductName);
       return;
     }
     const priceNum = parseFloat(price || "0") || 0;
     const qtyNum = parseInt(quantity || "0", 10) || 0;
     const payload = {
-      name: name.trim(),
+      name_en: nameEn.trim(),
+      name_hi: (nameHi ?? "").trim(),
       price: priceNum,
       category_id: categoryId,
       image: imageStored,
@@ -186,7 +193,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         : await ProductsAPI.create(payload);
       onSaved(result);
     } catch (e) {
-      Alert.alert("Error", "Could not save product");
+      Alert.alert(t.error, t.couldNotSaveProduct);
     } finally {
       setSaving(false);
     }
@@ -241,7 +248,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
             ) : (
               <View style={styles.imageEmpty}>
                 <ImagePlus size={36} color={colors.textMuted} strokeWidth={1.3} />
-                <Text style={styles.imageHint}>Add product image</Text>
+                <Text style={styles.imageHint}>{t.addProductImage}</Text>
               </View>
             )}
           </View>
@@ -250,7 +257,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
               testID="pick-image-gallery"
               style={styles.iconImageBtn}
               onPress={() => pickImage(false)}
-              accessibilityLabel="Choose from library"
+              accessibilityLabel={t.chooseFromLibrary}
             >
               <ImagePlus size={20} color={colors.textMain} strokeWidth={1.6} />
             </TouchableOpacity>
@@ -258,26 +265,36 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
               testID="pick-image-camera"
               style={styles.iconImageBtn}
               onPress={() => pickImage(true)}
-              accessibilityLabel="Take photo"
+              accessibilityLabel={t.takePhoto}
             >
               <Camera size={20} color={colors.textMain} strokeWidth={1.6} />
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* Name */}
+        {/* Name Eng */}
         <Text style={styles.label}>Product Name</Text>
         <TextInput
           testID="name-input"
           style={styles.input}
           placeholder="e.g. Linen Shirt"
           placeholderTextColor={colors.textMuted}
-          value={name}
-          onChangeText={setName}
+          value={nameEn}
+          onChangeText={setNameEn}
+        />
+        {/* Name Hindi */}
+        <Text style={styles.label}>उत्पाद का नाम</Text>
+        <TextInput
+          testID="name-input"
+          style={styles.input}
+          placeholder="e.g. Linen Shirt"
+          placeholderTextColor={colors.textMuted}
+          value={nameHi}
+          onChangeText={setNameHi}
         />
 
         {/* Price */}
-        <Text style={styles.label}>Price (₹)</Text>
+        <Text style={styles.label}>{t.price}</Text>
         <TextInput
           testID="price-input"
           style={styles.input}
@@ -289,7 +306,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         />
 
         {/* Category — dropdown */}
-        <Text style={styles.label}>Category</Text>
+        <Text style={styles.label}>{t.category}</Text>
         <CategoryDropdown
           categories={categories}
           value={categoryId}
@@ -302,7 +319,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
             <TextInput
               testID="new-category-input"
               style={[styles.input, { flex: 1, marginBottom: 0 }]}
-              placeholder="New category name"
+              placeholder={t.newCategoryName}
               placeholderTextColor={colors.textMuted}
               value={newCatName}
               onChangeText={setNewCatName}
@@ -332,9 +349,9 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         {/* Sizes toggle */}
         <View style={styles.toggleRow}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.label}>Multiple sizes</Text>
+            <Text style={styles.label}>{t.multipleSizes}</Text>
             <Text style={styles.helper}>
-              Track quantity per size (e.g. S/M/L or 32/34)
+              {t.trackQuantityPerSize}
             </Text>
           </View>
           <Switch
@@ -352,7 +369,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
               <TextInput
                 testID="size-input"
                 style={[styles.input, { flex: 1, marginBottom: 0 }]}
-                placeholder="Add size (XS, M, 32...)"
+                placeholder={t.addSize}
                 placeholderTextColor={colors.textMuted}
                 value={newSizeLabel}
                 onChangeText={setNewSizeLabel}
@@ -414,7 +431,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
           </View>
         ) : (
           <View>
-            <Text style={styles.label}>Quantity</Text>
+            <Text style={styles.label}>{t.quantity}</Text>
             <TextInput
               testID="quantity-input"
               style={styles.input}
@@ -434,7 +451,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
           style={styles.cancelBtn}
           onPress={onCancel}
         >
-          <Text style={styles.cancelText}>Cancel</Text>
+          <Text style={styles.cancelText}>{t.cancel}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           testID="save-product-button"
@@ -445,7 +462,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
           {saving ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.saveText}>{isEdit ? "Save Changes" : "Add Product"}</Text>
+            <Text style={styles.saveText}>{isEdit ? t.saveChanges : t.addProduct}</Text>
           )}
         </TouchableOpacity>
       </View>

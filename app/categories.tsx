@@ -15,12 +15,16 @@ import { Plus, Trash2, Tag } from "lucide-react-native";
 import { colors, radii, spacing } from "@/src/theme";
 import { CategoriesAPI, type Category } from "@/src/api/client";
 import { confirmAction, notify } from "@/src/utils/dialog";
+import { useLanguage } from "@/src/translations/LanguageContext";
+import { displayName } from "@/src/translations/diplay";
 
 export default function CategoriesScreen() {
   const insets = useSafeAreaInsets();
   const [categories, setCategories] = useState<Category[]>([]);
-  const [name, setName] = useState("");
+  const [nameEn, setNameEn] = useState("");
+  const [nameHi, setNameHi] = useState("");
   const [loading, setLoading] = useState(true);
+  const { t, language } = useLanguage();
 
   const load = useCallback(async () => {
     try {
@@ -38,21 +42,30 @@ export default function CategoriesScreen() {
   }, [load]);
 
   const handleAdd = async () => {
-    const v = name.trim();
-    if (!v) return;
+    const en = nameEn.trim();
+    const hi = nameHi.trim();
+
+    if (!en) {
+      notify(
+        "Error",
+        t.enterCategoryName
+      );
+      return;
+    }
     try {
-      await CategoriesAPI.create(v);
-      setName("");
+      await CategoriesAPI.create(en, hi);
+      setNameEn("");
+      setNameHi("");
       load();
     } catch (e) {
-      notify("Error", "Could not add category");
+      notify("Error", t.couldNotCreateCategory);
     }
   };
 
   const handleDelete = async (cat: Category) => {
     const ok = await confirmAction({
       title: "Delete Category",
-      message: `Remove "${cat.name}"? Products in this category will become uncategorized.`,
+      message: `Remove "${cat.name_en}"? Products in this category will become uncategorized.`,
       confirmLabel: "Delete",
       destructive: true,
     });
@@ -76,16 +89,28 @@ export default function CategoriesScreen() {
           style={styles.input}
           placeholder="Add a category (e.g. Shirts)"
           placeholderTextColor={colors.textMuted}
-          value={name}
-          onChangeText={setName}
-          onSubmitEditing={handleAdd}
+          value={nameEn}
+          autoCapitalize="words"
+          onChangeText={setNameEn}
         />
+      </View>
+      <View style={styles.addRow}>
+        <TextInput
+          testID="new-category-input2"
+          style={styles.input}
+          placeholder="श्रेणी का नाम जोड़ें"
+          placeholderTextColor={colors.textMuted}
+          value={nameHi}
+          onChangeText={setNameHi}
+        />
+      </View>
+      <View style={styles.addRow}>
         <TouchableOpacity
           testID="add-category-button"
           style={styles.addBtn}
           onPress={handleAdd}
         >
-          <Plus size={20} color="#fff" strokeWidth={2} />
+          <Text style={styles.smallPrimaryText}>Add</Text>
         </TouchableOpacity>
       </View>
 
@@ -118,7 +143,9 @@ export default function CategoriesScreen() {
               <View style={styles.catIcon}>
                 <Tag size={16} color={colors.primary} strokeWidth={1.6} />
               </View>
-              <Text style={styles.catName}>{item.name}</Text>
+              <Text style={styles.catName}>
+                {displayName(language, item)}
+              </Text>
               <TouchableOpacity
                 testID={`delete-category-${item.id}`}
                 style={styles.delBtn}
@@ -139,7 +166,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
     paddingHorizontal: spacing.screen,
-    paddingVertical: 16,
+    paddingVertical: 10,
   },
   input: {
     flex: 1,
@@ -148,18 +175,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     paddingHorizontal: 14,
-    height: 48,
+    height: 56,
     fontSize: 15,
     color: colors.textMain,
   },
   addBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    paddingHorizontal: 16,
+    height: 46,
+    borderRadius: radii.pill,
     backgroundColor: colors.primary,
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "center"
   },
+  smallPrimaryText: { color: "#fff", fontWeight: "600", fontSize: 14 },
   catRow: {
     flexDirection: "row",
     alignItems: "center",

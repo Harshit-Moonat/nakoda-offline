@@ -20,6 +20,7 @@ import {
 } from "@/src/api/client";
 import { resolveImageUri } from "@/src/data/images";
 import { confirmAction, notify } from "@/src/utils/dialog";
+import { useLanguage } from "@/src/translations/LanguageContext";
 
 export default function ProductDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -28,6 +29,8 @@ export default function ProductDetail() {
   const [product, setProduct] = useState<Product | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   const [loading, setLoading] = useState(true);
+  const { t } = useLanguage();
+
 
   const load = useCallback(async () => {
     try {
@@ -50,9 +53,11 @@ export default function ProductDetail() {
 
   const handleDelete = async () => {
     const ok = await confirmAction({
-      title: "Delete Product",
-      message: `Remove "${product?.name}" from inventory?`,
-      confirmLabel: "Delete",
+      title: t.deleteProduct,
+      message: t.removeProductMessage.replace(
+        "{name}",
+        product?.name ?? ""),
+      confirmLabel: t.delete,
       destructive: true,
     });
     if (!ok) return;
@@ -60,7 +65,7 @@ export default function ProductDetail() {
       await ProductsAPI.remove(id);
       router.back();
     } catch (e) {
-      notify("Error", "Could not delete product");
+      notify(t.error, t.couldNotDeleteProduct);
     }
   };
 
@@ -101,7 +106,7 @@ export default function ProductDetail() {
           {category ? (
             <Text style={styles.category}>{category.name.toUpperCase()}</Text>
           ) : (
-            <Text style={styles.category}>UNCATEGORIZED</Text>
+            <Text style={styles.category}>{t.uncategorized}</Text>
           )}
           <Text style={styles.name} testID="detail-product-name">
             {product.name}
@@ -112,28 +117,28 @@ export default function ProductDetail() {
 
           {product.has_sizes ? (
             <View>
-              <Text style={styles.sectionTitle}>Sizes & Stock</Text>
+              <Text style={styles.sectionTitle}>{t.sizesAndStock}</Text>
               <View style={styles.bento}>
                 {product.sizes.length === 0 ? (
-                  <Text style={styles.muted}>No size variants added</Text>
+                  <Text style={styles.muted}>{t.noSizeVariants}</Text>
                 ) : (
                   product.sizes.map((s, i) => (
                     <View key={`${s.size}-${i}`} style={styles.bentoCell} testID={`size-cell-${s.size}`}>
                       <Text style={styles.bentoSize}>{s.size}</Text>
                       <Text style={styles.bentoQty}>{s.quantity}</Text>
-                      <Text style={styles.bentoLabel}>in stock</Text>
+                      <Text style={styles.bentoLabel}>{t.inStock}</Text>
                     </View>
                   ))
                 )}
               </View>
               <View style={styles.totalRow}>
-                <Text style={styles.totalLabel}>Total Quantity</Text>
+                <Text style={styles.totalLabel}>{t.totalQuantity}</Text>
                 <Text style={styles.totalValue}>{product.total_quantity}</Text>
               </View>
             </View>
           ) : (
             <View style={styles.singleQtyRow}>
-              <Text style={styles.sectionTitle}>Quantity in Stock</Text>
+              <Text style={styles.sectionTitle}>{t.quantityInStock}</Text>
               <Text style={styles.bigQty}>{product.quantity}</Text>
             </View>
           )}
@@ -147,7 +152,7 @@ export default function ProductDetail() {
           onPress={handleDelete}
         >
           <Trash2 size={18} color={colors.destructive} strokeWidth={1.6} />
-          <Text style={styles.deleteText}>Delete</Text>
+          <Text style={styles.deleteText}>{t.delete}</Text>
         </TouchableOpacity>
         <TouchableOpacity
           testID="edit-product-button"
@@ -155,7 +160,7 @@ export default function ProductDetail() {
           onPress={() => router.push(`/product/edit/${product.id}`)}
         >
           <Pencil size={18} color="#fff" strokeWidth={1.8} />
-          <Text style={styles.editText}>Edit Product</Text>
+          <Text style={styles.editText}>{t.editProduct}</Text>
         </TouchableOpacity>
       </View>
     </View>

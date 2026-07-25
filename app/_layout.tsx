@@ -3,12 +3,23 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { colors } from "@/src/theme";
 import { LanguageProvider } from "@/src/translations/LanguageContext";
+import { useLanguage } from "@/src/translations/LanguageContext";
 
 export default function RootLayout() {
+ 
   return (
     <SafeAreaProvider>
       <LanguageProvider>
-      <StatusBar style="dark" />
+        <AppNavigator/>
+      </LanguageProvider>
+    </SafeAreaProvider>
+  );
+}
+function AppNavigator(){
+  const {t}= useLanguage();
+  return(
+    <>
+    <StatusBar style="dark" />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: colors.background },
@@ -19,19 +30,18 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="categories" options={{ title: "Categories" }} />
-        <Stack.Screen name="backups" options={{ title: "Backups" }} />
+        <Stack.Screen name="categories" options={{ title: t.categories }} />
+        <Stack.Screen name="backups" options={{ title: t.backups }} />
         <Stack.Screen
           name="product/new"
-          options={{ title: "Add Product", presentation: "modal" }}
+          options={{ title: t.addProduct, presentation: "modal" }}
         />
         <Stack.Screen
           name="product/edit/[id]"
-          options={{ title: "Edit Product", presentation: "modal" }}
+          options={{ title: t.editProduct, presentation: "modal" }}
         />
         <Stack.Screen name="product/[id]" options={{ title: "" }} />
       </Stack>
-      </LanguageProvider>
-    </SafeAreaProvider>
+    </>
   );
 }

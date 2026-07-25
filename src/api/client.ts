@@ -27,6 +27,7 @@ export const ProductsAPI = {
 
 export const CategoriesAPI = {
   list: () => CategoriesRepo.list(),
-  create: (name: string) => CategoriesRepo.create(name),
+  create: (name_en: string, name_hi: string) =>
+    CategoriesRepo.create(name_en, name_hi),
   remove: (id: string) => CategoriesRepo.remove(id),
 };
