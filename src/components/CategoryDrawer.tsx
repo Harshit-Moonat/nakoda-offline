@@ -11,7 +11,7 @@ import {
   Platform,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { X, Tag, LayoutGrid, Settings2, Database } from "lucide-react-native";
+import { X, Tag, LayoutGrid, Settings2, Database, Archive } from "lucide-react-native";
 import { colors, radii, spacing } from "@/src/theme";
 import type { Category } from "@/src/api/client";
 import { useLanguage } from "../translations/LanguageContext";
@@ -25,6 +25,7 @@ type Props = {
   onSelect: (id: string | null) => void;
   onManage: () => void;
   onOpenBackups: () => void;
+  onOpenTrash: () => void;
 };
 
 const PANEL_WIDTH = 300;
@@ -37,6 +38,7 @@ export function CategoryDrawer({
   onSelect,
   onManage,
   onOpenBackups,
+  onOpenTrash,
 }: Props) {
   const insets = useSafeAreaInsets();
   const translateX = useRef(new Animated.Value(-PANEL_WIDTH)).current;
@@ -173,6 +175,17 @@ export function CategoryDrawer({
               <Database size={18} color={colors.textMain} strokeWidth={1.6} />
               <Text style={styles.footerText}>{t.backups}</Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              testID="drawer-open-trash"
+              style={styles.footerBtn}
+              onPress={() => {
+                onClose();
+                onOpenTrash();
+              }}
+            >
+              <Archive size={18} color={colors.textMain} strokeWidth={1.6} />
+              <Text style={styles.footerText}>{t.recentlyDeleted}</Text>
+            </TouchableOpacity>
           </View>
         </Animated.View>
       </View>
@@ -214,12 +227,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingVertical: 10,
     borderRadius: radii.card,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   itemActive: { backgroundColor: colors.primary, borderColor: colors.primary },
   itemText: { fontSize: 15, fontWeight: "500", color: colors.textMain, flex: 1 },
@@ -234,13 +247,12 @@ const styles = StyleSheet.create({
     marginLeft: 4,
   },
   empty: { fontSize: 13, color: colors.textMuted, paddingHorizontal: 4 },
-  footerActions: { gap: 8 },
+  footerActions: { gap: 5, paddingTop: 5 },
   footerBtn: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
     gap: 8,
-    paddingVertical: 14,
+    padding: 8,
     borderRadius: radii.pill,
     backgroundColor: colors.surface,
     borderWidth: 1,

@@ -7,8 +7,10 @@ import { storage } from "@/src/utils/storage";
 import {
   exportSnapshot,
   importSnapshot,
+  mergeSnapshot,
   type Product,
   type Category,
+  type MergeResult,
 } from "./store";
 import { IMAGES_DIR, ensureImagesDir } from "./images";
 
@@ -152,11 +154,19 @@ export async function shareBackup(uri: string): Promise<void> {
   });
 }
 
-export async function restoreFromBackup(uri: string): Promise<{
-  products: number;
-  categories: number;
+export type RestoreResult = {
   images: number;
-}> {
+  imagesSkipped: number;
+  merge?: MergeResult;
+  // Only present when mode === "replace"
+  products?: number;
+  categories?: number;
+};
+
+export async function restoreFromBackup(
+  uri: string,
+  mode: "merge" | "replace" = "merge"
+): Promise<RestoreResult> {
   if (Platform.OS === "web") throw new Error("Restore not supported on web");
   await ensureImagesDir();
 
@@ -172,19 +182,25 @@ export async function restoreFromBackup(uri: string): Promise<{
     categories: Category[];
   };
 
-  // Wipe current images dir
-  try {
-    const existing = await FileSystem.readDirectoryAsync(IMAGES_DIR);
-    for (const f of existing) {
-      if (f.startsWith(".")) continue;
-      await FileSystem.deleteAsync(IMAGES_DIR + f, { idempotent: true });
+  let imageCount = 0;
+  let imagesSkipped = 0;
+
+  if (mode === "replace") {
+    // Full wipe-and-restore (destructive, kept for explicit "start fresh" use)
+    try {
+      const existing = await FileSystem.readDirectoryAsync(IMAGES_DIR);
+      for (const f of existing) {
+        if (f.startsWith(".")) continue;
+        await FileSystem.deleteAsync(IMAGES_DIR + f, { idempotent: true });
+      }
+    } catch {
+      /* ignore */
     }
-  } catch {
-    /* ignore */
   }
 
-  // Restore images
-  let imageCount = 0;
+  // Restore images: only write files that don't already exist locally, so a
+  // merge never clobbers a newer local image with a stale one from the backup.
+  const localFiles = new Set(await listImageFiles());
   const imgFolder = zip.folder("images");
   if (imgFolder) {
     const pairs: { name: string; file: JSZip.JSZipObject }[] = [];
@@ -192,6 +208,10 @@ export async function restoreFromBackup(uri: string): Promise<{
       if (!file.dir) pairs.push({ name: relPath, file });
     });
     for (const { name, file } of pairs) {
+      if (mode === "merge" && localFiles.has(name)) {
+        imagesSkipped += 1;
+        continue;
+      }
       const data = await file.async("base64");
       await FileSystem.writeAsStringAsync(IMAGES_DIR + name, data, {
         encoding: FileSystem.EncodingType.Base64,
@@ -200,27 +220,30 @@ export async function restoreFromBackup(uri: string): Promise<{
     }
   }
 
-  // Restore data
-  await importSnapshot(snapshot);
-  return {
-    products: (snapshot.products || []).length,
-    categories: (snapshot.categories || []).length,
-    images: imageCount,
-  };
+  if (mode === "replace") {
+    await importSnapshot(snapshot);
+    return {
+      products: (snapshot.products || []).length,
+      categories: (snapshot.categories || []).length,
+      images: imageCount,
+      imagesSkipped,
+    };
+  }
+
+  const merge = await mergeSnapshot(snapshot);
+  return { images: imageCount, imagesSkipped, merge };
 }
 
-export async function pickAndRestoreBackup(): Promise<{
-  products: number;
-  categories: number;
-  images: number;
-} | null> {
+export async function pickAndRestoreBackup(
+  mode: "merge" | "replace" = "merge"
+): Promise<RestoreResult | null> {
   if (Platform.OS === "web") throw new Error("Restore not supported on web");
   const res = await DocumentPicker.getDocumentAsync({
     type: ["application/zip", "application/x-zip-compressed"],
     copyToCacheDirectory: true,
   });
   if (res.canceled || !res.assets?.[0]) return null;
-  return restoreFromBackup(res.assets[0].uri);
+  return restoreFromBackup(res.assets[0].uri, mode);
 }
 
 // ----------------- Auto backup -----------------

@@ -32,6 +32,7 @@ import {
 } from "@/src/api/client";
 import { saveImage, resolveImageUri } from "@/src/data/images";
 import { CategoryDropdown } from "@/src/components/CategoryDropdown";
+import { sortSizeEntries } from "@/src/utils/sortSizes";
 import { useLanguage } from "../translations/LanguageContext";
 
 const QUICK_SIZES = ["S", "M", "L", "28", "32", "36", "40"];
@@ -54,7 +55,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
   const [sizes, setSizes] = useState<SizeEntry[]>([]);
   const [newSizeLabel, setNewSizeLabel] = useState("");
   const [categoryId, setCategoryId] = useState<string | null>(null);
-  const [imageStored, setImageStored] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [newCatName, setNewCatName] = useState("");
   const [showCatInput, setShowCatInput] = useState(false);
@@ -85,9 +86,9 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         setPrice(String(p.price || ""));
         setQuantity(String(p.quantity || ""));
         setHasSizes(p.has_sizes);
-        setSizes(p.sizes || []);
+        setSizes(sortSizeEntries(p.sizes || []));
         setCategoryId(p.category_id);
-        setImageStored(p.image);
+        setImages(p.images && p.images.length ? p.images : p.image ? [p.image] : []);
       } catch (e) {
         Alert.alert(t.error, t.couldNotLoadProduct);
       } finally {
@@ -128,8 +129,23 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         base64: asset.base64 || undefined,
         mimeHint: asset.mimeType || undefined,
       });
-      setImageStored(stored);
+      if (stored) setImages((prev) => [...prev, stored]);
     }
+  };
+
+  // Moves an existing gallery photo to the front, making it the cover/thumbnail.
+  const setAsCover = (idx: number) => {
+    setImages((prev) => {
+      if (idx <= 0 || idx >= prev.length) return prev;
+      const next = [...prev];
+      const [chosen] = next.splice(idx, 1);
+      next.unshift(chosen);
+      return next;
+    });
+  };
+
+  const removeImageAt = (idx: number) => {
+    setImages((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const addSize = (label: string) => {
@@ -142,7 +158,7 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
       );
       return;
     }
-    setSizes([...sizes, { size: v, quantity: 0 }]);
+    setSizes(sortSizeEntries([...sizes, { size: v, quantity: 0 }]));
     setNewSizeLabel("");
   };
 
@@ -181,7 +197,8 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
       name_hi: (nameHi ?? "").trim(),
       price: priceNum,
       category_id: categoryId,
-      image: imageStored,
+      image: images[0] ?? null,
+      images,
       has_sizes: hasSizes,
       sizes: hasSizes ? sizes : [],
       quantity: hasSizes ? 0 : qtyNum,
@@ -227,49 +244,74 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
         }}
         keyboardShouldPersistTaps="handled"
       >
-        {/* Image picker — portrait 3:4 with icon-only buttons */}
+        {/* Image gallery — horizontal thumbnails, first = cover, plus add tiles */}
         <View style={styles.imageSection}>
-          <View style={styles.imagePreview} testID="image-preview">
-            {imageStored ? (
-              <>
-                <Image
-                  source={{ uri: resolveImageUri(imageStored) || "" }}
-                  style={styles.imagePreviewImg}
-                />
-                <TouchableOpacity
-                  testID="remove-image"
-                  style={styles.removeImageBadge}
-                  onPress={() => setImageStored(null)}
-                  hitSlop={8}
-                >
-                  <X size={14} color="#fff" strokeWidth={2.2} />
-                </TouchableOpacity>
-              </>
-            ) : (
-              <View style={styles.imageEmpty}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.galleryRow}
+          >
+            {images.length === 0 ? (
+              <View style={styles.imageEmpty} testID="image-preview">
                 <ImagePlus size={36} color={colors.textMuted} strokeWidth={1.3} />
                 <Text style={styles.imageHint}>{t.addProductImage}</Text>
               </View>
+            ) : (
+              images.map((img, idx) => (
+                <View
+                  key={`${img}-${idx}`}
+                  style={styles.galleryThumb}
+                  testID={`image-thumb-${idx}`}
+                >
+                  <TouchableOpacity
+                    style={{ flex: 1 }}
+                    activeOpacity={0.85}
+                    disabled={idx === 0}
+                    onPress={() => setAsCover(idx)}
+                  >
+                    <Image
+                      source={{ uri: resolveImageUri(img) || "" }}
+                      style={styles.galleryThumbImg}
+                    />
+                  </TouchableOpacity>
+                  {idx === 0 ? (
+                    <View style={styles.coverBadge} pointerEvents="none">
+                      <Text style={styles.coverBadgeText}>{t.cover}</Text>
+                    </View>
+                  ) : null}
+                  <TouchableOpacity
+                    testID={`remove-image-${idx}`}
+                    style={styles.removeImageBadge}
+                    onPress={() => removeImageAt(idx)}
+                    hitSlop={8}
+                  >
+                    <X size={12} color="#fff" strokeWidth={2.4} />
+                  </TouchableOpacity>
+                </View>
+              ))
             )}
-          </View>
-          <View style={styles.imageActions}>
-            <TouchableOpacity
-              testID="pick-image-gallery"
-              style={styles.iconImageBtn}
-              onPress={() => pickImage(false)}
-              accessibilityLabel={t.chooseFromLibrary}
-            >
-              <ImagePlus size={20} color={colors.textMain} strokeWidth={1.6} />
-            </TouchableOpacity>
-            <TouchableOpacity
-              testID="pick-image-camera"
-              style={styles.iconImageBtn}
-              onPress={() => pickImage(true)}
-              accessibilityLabel={t.takePhoto}
-            >
-              <Camera size={20} color={colors.textMain} strokeWidth={1.6} />
-            </TouchableOpacity>
-          </View>
+            <View style={styles.addTileGroup}>
+              <TouchableOpacity
+                testID="pick-image-gallery"
+                style={styles.addTile}
+                onPress={() => pickImage(false)}
+                accessibilityLabel={t.chooseFromLibrary}
+              >
+                <ImagePlus size={20} color={colors.textMain} strokeWidth={1.6} />
+              </TouchableOpacity>
+              <TouchableOpacity
+                testID="pick-image-camera"
+                style={styles.addTile}
+                onPress={() => pickImage(true)}
+                accessibilityLabel={t.takePhoto}
+              >
+                <Camera size={20} color={colors.textMain} strokeWidth={1.6} />
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+          {images.length > 1 ? (
+            <Text style={styles.imageHint}>{t.tapToSetCover}</Text>
+          ) : null}
         </View>
 
         {/* Name Eng */}
@@ -472,10 +514,11 @@ export function ProductForm({ productId, onSaved, onCancel }: Props) {
 
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
-  imageSection: { alignItems: "center", marginBottom: 24, gap: 12 },
-  imagePreview: {
-    width: 180,
-    height: 240, // 3:4 width:height (= 4:3 height:width)
+  imageSection: { marginBottom: 24, gap: 8 },
+  galleryRow: { flexDirection: "row", gap: 12, paddingRight: 4 },
+  galleryThumb: {
+    width: 110,
+    height: 140,
     borderRadius: radii.image,
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -483,25 +526,45 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     position: "relative",
   },
-  imagePreviewImg: { width: "100%", height: "100%" },
-  imageEmpty: { flex: 1, alignItems: "center", justifyContent: "center", gap: 8 },
+  galleryThumbImg: { width: "100%", height: "100%" },
+  imageEmpty: {
+    width: 110,
+    height: 140,
+    borderRadius: radii.image,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
   imageHint: { fontSize: 12, color: colors.textMuted },
+  coverBadge: {
+    position: "absolute",
+    left: 6,
+    bottom: 6,
+    backgroundColor: "#00000099",
+    borderRadius: radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  coverBadgeText: { color: "#fff", fontSize: 10, fontWeight: "700", letterSpacing: 0.5 },
   removeImageBadge: {
     position: "absolute",
     top: 8,
     right: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     backgroundColor: "#00000099",
     alignItems: "center",
     justifyContent: "center",
   },
-  imageActions: { flexDirection: "row", gap: 12 },
-  iconImageBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  addTileGroup: { justifyContent: "center", gap: 8 },
+  addTile: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,

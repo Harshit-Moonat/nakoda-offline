@@ -1,32 +1,13 @@
-import { storage } from "@/src/utils/storage";
-import { deleteImage } from "./images";
+// Native (Android/iOS) data store — backed by SQLite via db.ts.
+// Web uses store.web.ts instead (Metro picks it automatically for web
+// builds based on the .web.ts extension); see that file for the JSON-blob
+// implementation used there.
 
-export type SizeEntry = { size: string; quantity: number };
+import { ensureDbReady } from "./db";
+import { deleteImages } from "./images";
+import type { Product, Category, SizeEntry, MergeResult } from "./types";
 
-export type Product = {
-  id: string;
-  name_en: string;
-  name_hi: string;
-  price: number;
-  category_id: string | null;
-  image: string | null; // filename (native) | base64/data url (web) | null
-  has_sizes: boolean;
-  sizes: SizeEntry[];
-  quantity: number;
-  total_quantity: number;
-  created_at: string;
-  updated_at: string;
-};
-
-export type Category = {
-  id: string;
-  created_at: string;
-  name_hi: string;
-  name_en: string;
-};
-
-const PRODUCTS_KEY = "nakoda:products";
-const CATEGORIES_KEY = "nakoda:categories";
+export type { Product, Category, SizeEntry, MergeResult };
 
 function nowIso(): string {
   return new Date().toISOString();
@@ -43,184 +24,369 @@ function computeTotal(p: Pick<Product, "has_sizes" | "sizes" | "quantity">): num
   return p.quantity || 0;
 }
 
-async function readProducts(): Promise<Product[]> {
-  const raw = await storage.getItem<string>(PRODUCTS_KEY, "");
-  if (!raw) return [];
+type ProductRow = {
+  id: string;
+  name_en: string;
+  name_hi: string | null;
+  price: number;
+  category_id: string | null;
+  image: string | null;
+  images: string;
+  has_sizes: number;
+  sizes: string;
+  quantity: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
+
+function rowToProduct(row: ProductRow): Product {
+  let sizes: SizeEntry[] = [];
   try {
-    return JSON.parse(raw) as Product[];
+    sizes = row.sizes ? (JSON.parse(row.sizes) as SizeEntry[]) : [];
   } catch {
-    return [];
+    sizes = [];
   }
-}
-
-async function writeProducts(items: Product[]): Promise<void> {
-  await storage.setItem(PRODUCTS_KEY, JSON.stringify(items));
-}
-
-async function readCategories(): Promise<Category[]> {
-  const raw = await storage.getItem<string>(CATEGORIES_KEY, "");
-  if (!raw) return [];
+  let images: string[] = [];
   try {
-    return JSON.parse(raw) as Category[];
+    images = row.images ? (JSON.parse(row.images) as string[]) : [];
   } catch {
-    return [];
+    images = [];
   }
+  if (images.length === 0 && row.image) images = [row.image];
+  const base: Product = {
+    id: row.id,
+    name_en: row.name_en,
+    name_hi: row.name_hi || "",
+    price: row.price,
+    category_id: row.category_id,
+    image: row.image,
+    images,
+    has_sizes: !!row.has_sizes,
+    sizes,
+    quantity: row.quantity,
+    total_quantity: 0,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  };
+  return { ...base, total_quantity: computeTotal(base) };
 }
 
-async function writeCategories(items: Category[]): Promise<void> {
-  await storage.setItem(CATEGORIES_KEY, JSON.stringify(items));
-}
+type CategoryRow = {
+  id: string;
+  name_en: string;
+  name_hi: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+};
 
-function serializeProduct(p: Product): Product {
-  return { ...p, total_quantity: computeTotal(p) };
+function rowToCategory(row: CategoryRow): Category {
+  return {
+    id: row.id,
+    name_en: row.name_en,
+    name_hi: row.name_hi || "",
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    deleted_at: row.deleted_at,
+  };
 }
 
 // ------------------------ Products ------------------------
 export const ProductsRepo = {
   async list(search?: string, categoryId?: string): Promise<Product[]> {
-    const all = await readProducts();
-    const filtered = all.filter((p) => {
-      if (categoryId && p.category_id !== categoryId) return false;
-      if (search) {
-        const q = search.toLowerCase().trim();
-
-        const matches =
-          p.name_en.toLowerCase().includes(q) ||
-          p.name_hi.toLowerCase().includes(q);
-
-        if (!matches) return false;
-      }
-      return true;
-    });
-    filtered.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
-    return filtered.map(serializeProduct);
+    const db = await ensureDbReady();
+    const clauses: string[] = ["deleted_at IS NULL"];
+    const params: (string | number)[] = [];
+    if (categoryId) {
+      clauses.push("category_id = ?");
+      params.push(categoryId);
+    }
+    if (search && search.trim()) {
+      clauses.push("(LOWER(name_en) LIKE ? OR LOWER(name_hi) LIKE ?)");
+      const q = `%${search.toLowerCase().trim()}%`;
+      params.push(q, q);
+    }
+    const rows = db.getAllSync<ProductRow>(
+      `SELECT * FROM products WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC`,
+      params
+    );
+    return rows.map(rowToProduct);
   },
 
   async get(id: string): Promise<Product | null> {
-    const all = await readProducts();
-    const found = all.find((p) => p.id === id);
-    return found ? serializeProduct(found) : null;
+    const db = await ensureDbReady();
+    const row = db.getFirstSync<ProductRow>(
+      "SELECT * FROM products WHERE id = ? AND deleted_at IS NULL",
+      [id]
+    );
+    return row ? rowToProduct(row) : null;
   },
 
   async create(input: Partial<Product>): Promise<Product> {
     const name_en = (input.name_en || "").trim();
     const name_hi = (input.name_hi || "").trim();
     if (!name_en) throw new Error("Product name required");
+    const db = await ensureDbReady();
+    const now = nowIso();
+    const images =
+      input.images && input.images.length
+        ? input.images
+        : input.image
+        ? [input.image]
+        : [];
     const product: Product = {
       id: genId(),
       name_en,
       name_hi,
       price: input.price ?? 0,
       category_id: input.category_id ?? null,
-      image: input.image ?? null,
+      image: images[0] ?? null,
+      images,
       has_sizes: !!input.has_sizes,
       sizes: input.sizes || [],
       quantity: input.quantity ?? 0,
       total_quantity: 0,
-      created_at: nowIso(),
-      updated_at: nowIso(),
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
     };
-    const all = await readProducts();
-    all.push(product);
-    await writeProducts(all);
-    return serializeProduct(product);
+    db.runSync(
+      `INSERT INTO products (id, name_en, name_hi, price, category_id, image, images, has_sizes, sizes, quantity, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        product.id,
+        product.name_en,
+        product.name_hi,
+        product.price,
+        product.category_id,
+        product.image,
+        JSON.stringify(product.images),
+        product.has_sizes ? 1 : 0,
+        JSON.stringify(product.sizes),
+        product.quantity,
+        product.created_at,
+        product.updated_at,
+        null,
+      ]
+    );
+    return { ...product, total_quantity: computeTotal(product) };
   },
 
   async update(id: string, input: Partial<Product>): Promise<Product> {
-    const all = await readProducts();
-    const idx = all.findIndex((p) => p.id === id);
-    if (idx < 0) throw new Error("Product not found");
-    const current = all[idx];
-    // If image is being replaced or cleared, delete the old file
-    if (
-      "image" in input &&
-      input.image !== current.image &&
-      current.image
-    ) {
-      await deleteImage(current.image);
+    const db = await ensureDbReady();
+    const row = db.getFirstSync<ProductRow>("SELECT * FROM products WHERE id = ?", [id]);
+    if (!row) throw new Error("Product not found");
+    const current = rowToProduct(row);
+
+    // Figure out the new gallery. Prefer `images` when provided; fall back to
+    // treating a lone `image` field (legacy callers) as replacing the gallery
+    // with a single photo.
+    let nextImages = current.images;
+    if (input.images !== undefined) {
+      nextImages = input.images;
+    } else if ("image" in input && input.image !== current.image) {
+      nextImages = input.image ? [input.image] : [];
     }
+    // Delete any files that dropped out of the gallery so we don't leak
+    // orphaned files on disk.
+    const removedFiles = current.images.filter((f) => !nextImages.includes(f));
+    if (removedFiles.length) await deleteImages(removedFiles);
+
     const merged: Product = {
       ...current,
       ...input,
       sizes: input.sizes !== undefined ? input.sizes : current.sizes,
+      images: nextImages,
+      image: nextImages[0] ?? null,
       updated_at: nowIso(),
     };
-    all[idx] = merged;
-    await writeProducts(all);
-    return serializeProduct(merged);
+
+    db.runSync(
+      `UPDATE products SET name_en=?, name_hi=?, price=?, category_id=?, image=?, images=?, has_sizes=?, sizes=?, quantity=?, updated_at=?
+       WHERE id=?`,
+      [
+        merged.name_en,
+        merged.name_hi,
+        merged.price,
+        merged.category_id,
+        merged.image,
+        JSON.stringify(merged.images),
+        merged.has_sizes ? 1 : 0,
+        JSON.stringify(merged.sizes),
+        merged.quantity,
+        merged.updated_at,
+        id,
+      ]
+    );
+    return { ...merged, total_quantity: computeTotal(merged) };
   },
 
   async remove(id: string): Promise<void> {
-    const all = await readProducts();
-    const idx = all.findIndex((p) => p.id === id);
-    if (idx < 0) return;
-    const removed = all[idx];
-    if (removed.image) await deleteImage(removed.image);
-    all.splice(idx, 1);
-    await writeProducts(all);
+    const db = await ensureDbReady();
+    const row = db.getFirstSync<ProductRow>("SELECT * FROM products WHERE id = ?", [id]);
+    if (!row) return;
+    const now = nowIso();
+    // Soft delete: keep a tombstone (and its images) so this can be restored
+    // from the "Recently Deleted" screen, and so the deletion can propagate
+    // to other devices during a merge-import instead of being undone by
+    // their backup. Images are only removed when the item is permanently
+    // deleted (see permanentlyDelete) or its tombstone is purged with age.
+    db.runSync("UPDATE products SET deleted_at = ?, updated_at = ? WHERE id = ?", [now, now, id]);
   },
 
-  // Used by backup/restore
+  // "Recently Deleted" — tombstoned products, newest deletion first.
+  async listDeleted(): Promise<Product[]> {
+    const db = await ensureDbReady();
+    const rows = db.getAllSync<ProductRow>(
+      "SELECT * FROM products WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC"
+    );
+    return rows.map(rowToProduct);
+  },
+
+  // Undo a soft delete. The product's data and images (if still present on
+  // disk) come back exactly as they were.
+  async restore(id: string): Promise<Product> {
+    const db = await ensureDbReady();
+    const row = db.getFirstSync<ProductRow>(
+      "SELECT * FROM products WHERE id = ? AND deleted_at IS NOT NULL",
+      [id]
+    );
+    if (!row) throw new Error("Product not found in trash");
+    const now = nowIso();
+    db.runSync("UPDATE products SET deleted_at = NULL, updated_at = ? WHERE id = ?", [now, id]);
+    const restored = db.getFirstSync<ProductRow>("SELECT * FROM products WHERE id = ?", [id]);
+    return rowToProduct(restored!);
+  },
+
+  // Permanently remove a tombstoned product and its image files. Cannot be undone.
+  async permanentlyDelete(id: string): Promise<void> {
+    const db = await ensureDbReady();
+    const row = db.getFirstSync<ProductRow>(
+      "SELECT * FROM products WHERE id = ? AND deleted_at IS NOT NULL",
+      [id]
+    );
+    if (!row) return;
+    const product = rowToProduct(row);
+    if (product.images.length) await deleteImages(product.images);
+    db.runSync("DELETE FROM products WHERE id = ?", [id]);
+  },
+
+  // Used by backup/restore (full overwrite — use mergeSnapshot for normal restores)
   async _replaceAll(items: Product[]): Promise<void> {
-    await writeProducts(items);
+    const db = await ensureDbReady();
+    db.withTransactionSync(() => {
+      db.runSync("DELETE FROM products");
+      for (const p of items) {
+        const images = p.images && p.images.length ? p.images : p.image ? [p.image] : [];
+        db.runSync(
+          `INSERT INTO products (id, name_en, name_hi, price, category_id, image, images, has_sizes, sizes, quantity, created_at, updated_at, deleted_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            p.id,
+            p.name_en,
+            p.name_hi ?? "",
+            p.price ?? 0,
+            p.category_id ?? null,
+            p.image ?? images[0] ?? null,
+            JSON.stringify(images),
+            p.has_sizes ? 1 : 0,
+            JSON.stringify(p.sizes || []),
+            p.quantity ?? 0,
+            p.created_at,
+            p.updated_at || p.created_at,
+            p.deleted_at ?? null,
+          ]
+        );
+      }
+    });
   },
 };
 
 // ------------------------ Categories ------------------------
 export const CategoriesRepo = {
   async list(): Promise<Category[]> {
-    const all = await readCategories();
-    return [...all].sort((a, b) => a.name_en.localeCompare(b.name_en));
+    const db = await ensureDbReady();
+    const rows = db.getAllSync<CategoryRow>(
+      "SELECT * FROM categories WHERE deleted_at IS NULL ORDER BY name_en COLLATE NOCASE ASC"
+    );
+    return rows.map(rowToCategory);
   },
 
-  async create(
-    name_en: string,
-    name_hi: string
-  ): Promise<Category> {
+  async create(name_en: string, name_hi: string): Promise<Category> {
     const en = name_en.trim();
     const hi = name_hi.trim();
-
     if (!en) throw new Error("Category name required");
-    const all = await readCategories();
-    const existing = all.find(
-      c => c.name_en.toLowerCase() === en.toLowerCase()
-    ); 
+    const db = await ensureDbReady();
+    const existing = db.getFirstSync<CategoryRow>(
+      "SELECT * FROM categories WHERE deleted_at IS NULL AND LOWER(name_en) = ?",
+      [en.toLowerCase()]
+    );
     if (existing) throw new Error("Category already exists");
-    const cat: Category = { id: genId(), name_en: en, name_hi: hi, created_at: nowIso() };
-    all.push(cat);
-    await writeCategories(all);
+    const now = nowIso();
+    const cat: Category = {
+      id: genId(),
+      name_en: en,
+      name_hi: hi,
+      created_at: now,
+      updated_at: now,
+      deleted_at: null,
+    };
+    db.runSync(
+      "INSERT INTO categories (id, name_en, name_hi, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [cat.id, cat.name_en, cat.name_hi, cat.created_at, cat.updated_at, null]
+    );
     return cat;
   },
 
   async remove(id: string): Promise<void> {
-    const all = await readCategories();
-    const next = all.filter((c) => c.id !== id);
-    await writeCategories(next);
-    // Unset category on products
-    const prods = await readProducts();
-    let touched = false;
-    for (const p of prods) {
-      if (p.category_id === id) {
-        p.category_id = null;
-        p.updated_at = nowIso();
-        touched = true;
-      }
-    }
-    if (touched) await writeProducts(prods);
+    const db = await ensureDbReady();
+    const row = db.getFirstSync<CategoryRow>("SELECT * FROM categories WHERE id = ?", [id]);
+    if (!row) return;
+    const now = nowIso();
+    db.withTransactionSync(() => {
+      // Soft delete so the deletion can propagate through merge-import.
+      db.runSync("UPDATE categories SET deleted_at = ?, updated_at = ? WHERE id = ?", [now, now, id]);
+      // Unset category on products
+      db.runSync(
+        "UPDATE products SET category_id = NULL, updated_at = ? WHERE category_id = ?",
+        [now, id]
+      );
+    });
   },
 
   async _replaceAll(items: Category[]): Promise<void> {
-    await writeCategories(items);
+    const db = await ensureDbReady();
+    db.withTransactionSync(() => {
+      db.runSync("DELETE FROM categories");
+      for (const c of items) {
+        db.runSync(
+          "INSERT INTO categories (id, name_en, name_hi, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?)",
+          [
+            c.id,
+            c.name_en,
+            c.name_hi ?? "",
+            c.created_at,
+            c.updated_at || c.created_at,
+            c.deleted_at ?? null,
+          ]
+        );
+      }
+    });
   },
 };
 
-// Used by backup
+// Used by backup — includes tombstoned rows so deletions can propagate through merges
 export async function exportSnapshot() {
+  const db = await ensureDbReady();
+  const productRows = db.getAllSync<ProductRow>("SELECT * FROM products");
+  const categoryRows = db.getAllSync<CategoryRow>("SELECT * FROM categories");
   return {
-    products: await readProducts(),
-    categories: await readCategories(),
+    products: productRows.map(rowToProduct),
+    categories: categoryRows.map(rowToCategory),
     exportedAt: nowIso(),
-    version: 1,
+    version: 2,
   };
 }
 
@@ -228,6 +394,98 @@ export async function importSnapshot(snap: {
   products: Product[];
   categories: Category[];
 }): Promise<void> {
-  await writeProducts(snap.products || []);
-  await writeCategories(snap.categories || []);
+  await CategoriesRepo._replaceAll(snap.categories || []);
+  await ProductsRepo._replaceAll(snap.products || []);
+}
+
+// ------------------- Merge (used by "merge restore" / sync) -------------------
+// Last-write-wins by updated_at. A tombstone (deleted_at set) is treated like
+// any other update: whichever record has the newer updated_at wins, so a
+// delete on device A only "beats" a later edit on device B, never the other
+// way around. This function does NOT touch image files — callers should
+// merge/copy images separately (see backup.ts).
+function mergeById<T extends { id: string; updated_at: string }>(
+  current: T[],
+  incoming: T[]
+): { merged: T[]; added: number; updated: number; skipped: number } {
+  const byId = new Map<string, T>();
+  for (const item of current) byId.set(item.id, item);
+
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  for (const inc of incoming) {
+    const existing = byId.get(inc.id);
+    if (!existing) {
+      byId.set(inc.id, inc);
+      added += 1;
+      continue;
+    }
+    const incTime = new Date(inc.updated_at).getTime() || 0;
+    const curTime = new Date(existing.updated_at).getTime() || 0;
+    if (incTime > curTime) {
+      byId.set(inc.id, inc);
+      updated += 1;
+    } else {
+      skipped += 1;
+    }
+  }
+
+  return { merged: Array.from(byId.values()), added, updated, skipped };
+}
+
+export async function mergeSnapshot(snap: {
+  products: Product[];
+  categories: Category[];
+}): Promise<MergeResult> {
+  const current = await exportSnapshot();
+
+  const prodResult = mergeById(current.products, snap.products || []);
+  const catResult = mergeById(current.categories, snap.categories || []);
+
+  await CategoriesRepo._replaceAll(catResult.merged);
+  await ProductsRepo._replaceAll(prodResult.merged);
+
+  return {
+    products: {
+      added: prodResult.added,
+      updated: prodResult.updated,
+      skipped: prodResult.skipped,
+    },
+    categories: {
+      added: catResult.added,
+      updated: catResult.updated,
+      skipped: catResult.skipped,
+    },
+  };
+}
+
+// Permanently drop tombstones older than `olderThanDays`. Only run this once
+// you're confident every device has already synced past that point — a
+// purged tombstone can no longer "win" a delete over a stale backup.
+export async function purgeOldTombstones(olderThanDays = 90): Promise<void> {
+  const db = await ensureDbReady();
+  const cutoff = Date.now() - olderThanDays * 24 * 60 * 60 * 1000;
+  const isStale = (deletedAt?: string | null) =>
+    !!deletedAt && new Date(deletedAt).getTime() < cutoff;
+
+  const staleProductRows = db
+    .getAllSync<ProductRow>("SELECT * FROM products WHERE deleted_at IS NOT NULL")
+    .filter((r) => isStale(r.deleted_at));
+  const staleCategories = db
+    .getAllSync<{ id: string; deleted_at: string | null }>(
+      "SELECT id, deleted_at FROM categories WHERE deleted_at IS NOT NULL"
+    )
+    .filter((r) => isStale(r.deleted_at));
+
+  for (const row of staleProductRows) {
+    const images = rowToProduct(row).images;
+    if (images.length) await deleteImages(images);
+  }
+
+  db.withTransactionSync(() => {
+    for (const r of staleProductRows) db.runSync("DELETE FROM products WHERE id = ?", [r.id]);
+    for (const r of staleCategories) db.runSync("DELETE FROM categories WHERE id = ?", [r.id]);
+  });
 }

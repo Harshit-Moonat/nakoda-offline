@@ -7,6 +7,7 @@ import {
   Image,
   ScrollView,
   ActivityIndicator,
+  useWindowDimensions,
 } from "react-native";
 import { useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,23 +20,28 @@ import {
   type Product,
 } from "@/src/api/client";
 import { resolveImageUri } from "@/src/data/images";
+import { sortSizeEntries } from "@/src/utils/sortSizes";
 import { confirmAction, notify } from "@/src/utils/dialog";
 import { useLanguage } from "@/src/translations/LanguageContext";
+import { displayName } from "@/src/translations/diplay";
 
 export default function ProductDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
   const [product, setProduct] = useState<Product | null>(null);
   const [category, setCategory] = useState<Category | null>(null);
   const [loading, setLoading] = useState(true);
-  const { t } = useLanguage();
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const { t, language } = useLanguage();
 
 
   const load = useCallback(async () => {
     try {
       const p = await ProductsAPI.get(id);
       setProduct(p);
+      setActiveImageIndex(0);
       if (p.category_id) {
         const cats = await CategoriesAPI.list();
         setCategory(cats.find((c) => c.id === p.category_id) || null);
@@ -56,7 +62,7 @@ export default function ProductDetail() {
       title: t.deleteProduct,
       message: t.removeProductMessage.replace(
         "{name}",
-        product?.name ?? ""),
+        product ? displayName(language, product) : ""),
       confirmLabel: t.delete,
       destructive: true,
     });
@@ -78,16 +84,49 @@ export default function ProductDetail() {
     );
   }
 
+  const galleryImages =
+    product.images && product.images.length
+      ? product.images
+      : product.image
+      ? [product.image]
+      : [];
+
   return (
     <View style={styles.root} testID="product-detail-screen">
       <Stack.Screen options={{ headerShown: false }} />
       <ScrollView contentContainerStyle={{ paddingBottom: 140 }}>
         <View style={[styles.imageBox, { paddingTop: insets.top + 8 }]}>
-          {product.image ? (
-            <Image
-              source={{ uri: resolveImageUri(product.image) || "" }}
-              style={styles.image}
-            />
+          {galleryImages.length > 0 ? (
+            <>
+              <ScrollView
+                horizontal
+                pagingEnabled
+                showsHorizontalScrollIndicator={false}
+                onMomentumScrollEnd={(e) => {
+                  const idx = Math.round(e.nativeEvent.contentOffset.x / windowWidth);
+                  setActiveImageIndex(idx);
+                }}
+                testID="product-image-gallery"
+              >
+                {galleryImages.map((img, idx) => (
+                  <Image
+                    key={`${img}-${idx}`}
+                    source={{ uri: resolveImageUri(img) || "" }}
+                    style={[styles.image, { width: windowWidth }]}
+                  />
+                ))}
+              </ScrollView>
+              {galleryImages.length > 1 ? (
+                <View style={styles.dotsRow} pointerEvents="none" testID="gallery-dots">
+                  {galleryImages.map((_, idx) => (
+                    <View
+                      key={idx}
+                      style={[styles.dot, idx === activeImageIndex && styles.dotActive]}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </>
           ) : (
             <View style={styles.imagePlaceholder}>
               <Package size={64} color={colors.textMuted} strokeWidth={1.2} />
@@ -104,12 +143,12 @@ export default function ProductDetail() {
 
         <View style={styles.contentCard}>
           {category ? (
-            <Text style={styles.category}>{category.name.toUpperCase()}</Text>
+            <Text style={styles.category}>{displayName(language, category).toUpperCase()}</Text>
           ) : (
             <Text style={styles.category}>{t.uncategorized}</Text>
           )}
           <Text style={styles.name} testID="detail-product-name">
-            {product.name}
+            {displayName(language, product)}
           </Text>
           <Text style={styles.price}>{formatPrice(product.price)}</Text>
 
@@ -122,7 +161,7 @@ export default function ProductDetail() {
                 {product.sizes.length === 0 ? (
                   <Text style={styles.muted}>{t.noSizeVariants}</Text>
                 ) : (
-                  product.sizes.map((s, i) => (
+                  sortSizeEntries(product.sizes).map((s, i) => (
                     <View key={`${s.size}-${i}`} style={styles.bentoCell} testID={`size-cell-${s.size}`}>
                       <Text style={styles.bentoSize}>{s.size}</Text>
                       <Text style={styles.bentoQty}>{s.quantity}</Text>
@@ -170,13 +209,32 @@ export default function ProductDetail() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.background },
-  imageBox: { width: "100%", height: 360, backgroundColor: colors.surface },
-  image: { width: "100%", height: "100%", resizeMode: "cover" },
+  imageBox: { width: "100%", aspectRatio: 0.8, backgroundColor: colors.surface },
+  image: { width: "100%", height: "100%", resizeMode: "contain" },
   imagePlaceholder: {
     flex: 1,
     backgroundColor: colors.surface,
     alignItems: "center",
     justifyContent: "center",
+  },
+  dotsRow: {
+    position: "absolute",
+    bottom: 16,
+    left: 0,
+    right: 0,
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#FFFFFF80",
+  },
+  dotActive: {
+    backgroundColor: "#FFFFFF",
+    width: 18,
   },
   backBtn: {
     position: "absolute",
@@ -212,7 +270,7 @@ const styles = StyleSheet.create({
   bento: { flexDirection: "row", flexWrap: "wrap", gap: spacing.bento },
   bentoCell: {
     flexBasis: "30%",
-    flexGrow: 1,
+    flexGrow: 0,
     backgroundColor: colors.surface,
     borderRadius: radii.card,
     borderWidth: 1,

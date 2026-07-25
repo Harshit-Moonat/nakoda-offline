@@ -67,6 +67,10 @@ export async function deleteImage(stored: string | null | undefined): Promise<vo
   }
 }
 
+export async function deleteImages(stored: (string | null | undefined)[]): Promise<void> {
+  await Promise.all(stored.map((s) => deleteImage(s)));
+}
+
 /**
  * Returns a URI usable in <Image source={{ uri }} />.
  */

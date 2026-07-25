@@ -23,6 +23,9 @@ export const ProductsAPI = {
   create: (payload: Partial<Product>) => ProductsRepo.create(payload),
   update: (id: string, payload: Partial<Product>) => ProductsRepo.update(id, payload),
   remove: (id: string) => ProductsRepo.remove(id),
+  listDeleted: () => ProductsRepo.listDeleted(),
+  restore: (id: string) => ProductsRepo.restore(id),
+  permanentlyDelete: (id: string) => ProductsRepo.permanentlyDelete(id),
 };
 
 export const CategoriesAPI = {

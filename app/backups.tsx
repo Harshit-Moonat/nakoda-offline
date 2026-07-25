@@ -99,19 +99,23 @@ export default function BackupsScreen() {
 
   const handleRestore = async (entry: BackupEntry) => {
     const ok = await confirmAction({
-      title: "Restore from backup?",
+      title: "Merge this backup?",
       message:
-        "This will replace ALL current products, categories and images with the contents of this backup. This cannot be undone.",
-      confirmLabel: "Restore",
-      destructive: true,
+        "New and more-recently-updated products, categories and images from this backup will be added. Nothing already on this device will be lost.",
+      confirmLabel: "Merge",
+      destructive: false,
     });
     if (!ok) return;
     setBusy(true);
     try {
-      const res = await restoreFromBackup(entry.uri);
+      const res = await restoreFromBackup(entry.uri, "merge");
+      const p = res.merge?.products;
+      const c = res.merge?.categories;
       notify(
-        "Restored",
-        `${res.products} products • ${res.categories} categories • ${res.images} images`
+        "Merged",
+        `Products: +${p?.added ?? 0} added, ${p?.updated ?? 0} updated\n` +
+          `Categories: +${c?.added ?? 0} added, ${c?.updated ?? 0} updated\n` +
+          `Images: +${res.images} added${res.imagesSkipped ? `, ${res.imagesSkipped} already present` : ""}`
       );
     } catch (e: any) {
       notify("Restore failed", e?.message || "Could not restore backup");
@@ -122,20 +126,24 @@ export default function BackupsScreen() {
 
   const handleImportFile = async () => {
     const ok = await confirmAction({
-      title: "Import backup file?",
+      title: "Merge backup file?",
       message:
-        "This will replace ALL current data with the chosen .zip file.",
+        "New and more-recently-updated products, categories and images from the chosen .zip will be added. Nothing already on this device will be lost.",
       confirmLabel: "Continue",
-      destructive: true,
+      destructive: false,
     });
     if (!ok) return;
     setBusy(true);
     try {
-      const res = await pickAndRestoreBackup();
+      const res = await pickAndRestoreBackup("merge");
       if (res) {
+        const p = res.merge?.products;
+        const c = res.merge?.categories;
         notify(
-          "Restored",
-          `${res.products} products • ${res.categories} categories • ${res.images} images`
+          "Merged",
+          `Products: +${p?.added ?? 0} added, ${p?.updated ?? 0} updated\n` +
+            `Categories: +${c?.added ?? 0} added, ${c?.updated ?? 0} updated\n` +
+            `Images: +${res.images} added${res.imagesSkipped ? `, ${res.imagesSkipped} already present` : ""}`
         );
       }
     } catch (e: any) {

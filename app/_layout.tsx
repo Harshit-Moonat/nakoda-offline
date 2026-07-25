@@ -32,6 +32,7 @@ function AppNavigator(){
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="categories" options={{ title: t.categories }} />
         <Stack.Screen name="backups" options={{ title: t.backups }} />
+        <Stack.Screen name="trash" options={{ title: t.recentlyDeleted }} />
         <Stack.Screen
           name="product/new"
           options={{ title: t.addProduct, presentation: "modal" }}
